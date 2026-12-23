@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>API Key Manager</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <nav class="unified-nav" aria-label="Main navigation">
+    <a href="/" class="unified-nav-brand">🔑 API Key Manager</a>
+    <div class="unified-nav-links">
+      <a href="/" class="unified-nav-link active">Web Dashboard</a>
+      <a href="/docs" class="unified-nav-link">Swagger UI</a>
+      <a href="/redoc" class="unified-nav-link">ReDoc</a>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- Top Header -->
+    <header class="header">
+      <div class="header-left">
+        <div class="logo-mark" aria-hidden="true">🔑</div>
+        <div>
+          <h1>API Key Manager</h1>
+          <p class="subtitle">Generate, hash (SHA-256), test, rotate, and revoke your own API keys</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <a href="/docs" class="btn btn-secondary">Swagger Docs</a>
+        <a href="/redoc" class="btn btn-secondary">ReDoc</a>
+        <button id="openCreateModalBtn" class="btn btn-primary">+ Create API Key</button>
+      </div>
+    </header>
+
+    <!-- Localhost dev warning / Admin auth banner -->
+    <div id="devBanner" class="banner banner-info hidden">
+      <span><strong>Local Dev Mode:</strong> Management endpoints are open because <code>ADMIN_API_KEY</code> is not set in <code>.env</code>. Set it before deploying publicly.</span>
+    </div>
+
+    <div id="adminAuthBar" class="banner banner-warn hidden">
+      <div class="admin-auth-row">
+        <span><strong>Admin authentication required.</strong> Enter your <code>ADMIN_API_KEY</code> to manage keys:</span>
+        <form id="adminAuthForm" class="inline-form">
+          <input type="password" id="adminKeyInput" placeholder="Enter ADMIN_API_KEY" autocomplete="off" />
+          <button type="submit" class="btn btn-primary btn-sm">Unlock</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Error / Toast container -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Summary Stats -->
+    <section class="stats-grid" aria-label="API Key Statistics">
+      <div class="stat-card">
+        <div class="stat-label">Total Keys</div>
+        <div class="stat-value" id="statTotal">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Active Keys</div>
+        <div class="stat-value stat-green" id="statActive">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Revoked / Expired</div>
+        <div class="stat-value stat-muted" id="statInactive">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Protected API Calls</div>
+        <div class="stat-value stat-blue" id="statRequests">—</div>
+      </div>
+    </section>
+
+    <!-- Keys Management Card -->
+    <section class="card">
+      <div class="card-header">
+        <h2>API Keys</h2>
+        <div class="toolbar">
+          <div class="filter-tabs" role="tablist" aria-label="Filter keys by status">
+            <button class="tab active" data-filter="all" role="tab">All</button>
+            <button class="tab" data-filter="active" role="tab">Active</button>
+            <button class="tab" data-filter="revoked" role="tab">Revoked</button>
+            <button class="tab" data-filter="expired" role="tab">Expired</button>
+          </div>
+          <input type="search" id="searchInput" class="search-input" placeholder="Search name or prefix..." />
+          <button id="refreshBtn" class="btn btn-secondary btn-sm" title="Refresh list">Refresh</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Key Prefix</th>
+              <th>Env</th>
+              <th>Scopes</th>
+              <th>Status</th>
+              <th>Usage</th>
+              <th>Rate Limit</th>
+              <th>Expires</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="keysTableBody">
+            <tr>
+              <td colspan="9" class="empty-cell">Loading keys...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Lower Grid: Tester + Recent Activity -->
+    <section class="two-col">
+      <!-- Live API Key Tester -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Test an API Key</h2>
+          <span class="badge badge-neutral">Live Request</span>
+        </div>
+        <div class="card-body">
+          <div class="form-group">
+            <label for="testKeyInput">API Key</label>
+            <input type="text" id="testKeyInput" class="mono" placeholder="sk_live_..." autocomplete="off" />
+          </div>
+          <div class="form-row">
+            <div class="form-group flex-1">
+              <label for="testEndpointSelect">Endpoint</label>
+              <select id="testEndpointSelect">
+                <option value="POST /api/verify">POST /api/verify (dry-run check)</option>
+                <option value="GET /v1/me">GET /v1/me (any valid key)</option>
+                <option value="GET /v1/data">GET /v1/data (requires read)</option>
+                <option value="POST /v1/data">POST /v1/data (requires write)</option>
+                <option value="GET /v1/admin/stats">GET /v1/admin/stats (requires admin)</option>
+              </select>
+            </div>
+            <div class="form-group align-end">
+              <button id="runTestBtn" class="btn btn-primary">Send Request</button>
+            </div>
+          </div>
+          <div id="testWriteBodyGroup" class="form-group hidden">
+            <label for="testWriteMessage">POST Message Body</label>
+            <input type="text" id="testWriteMessage" value="Hello from the dashboard!" />
+          </div>
+          <div id="testResultBox" class="result-box hidden">
+            <div class="result-meta">
+              <span id="testStatusBadge" class="badge"></span>
+              <span id="testRateLimitInfo" class="muted mono small"></span>
+            </div>
+            <pre id="testResponsePre" class="code-block"></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Activity Log -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Recent Activity</h2>
+          <button id="refreshLogsBtn" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+        <div class="card-body log-list" id="logsContainer">
+          <p class="muted">No activity yet.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Create Key Modal -->
+  <div id="createModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="createModalTitle">
+    <div class="modal-backdrop" data-close="createModal"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="createModalTitle">Create New API Key</h3>
+        <button class="icon-btn" data-close="createModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="createKeyForm" class="modal-body">
+        <div class="form-group">
+          <label for="keyNameInput">Key Name <span class="required">*</span></label>
+          <input type="text" id="keyNameInput" placeholder="e.g., Mobile App, Local Script" maxlength="80" required />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="keyEnvSelect">Environment</label>
+            <select id="keyEnvSelect">
+              <option value="live">live (sk_live_...)</option>
+              <option value="test">test (sk_test_...)</option>
+            </select>
+          </div>
+          <div class="form-group flex-1">
+            <label for="keyExpirySelect">Expiration</label>
+            <select id="keyExpirySelect">
+              <option value="">Never expires</option>
+              <option value="7">7 days</option>
+              <option value="30" selected>30 days</option>
+              <option value="90">90 days</option>
+              <option value="365">1 year</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Scopes / Permissions</label>
+          <div class="checkbox-row">
+            <label class="checkbox-pill">
+              <input type="checkbox" name="scopes" value="read" checked />
+              <span>read</span>
+            </label>
+            <label class="checkbox-pill">
+              <input type="checkbox" name="scopes" value="write" />
+              <span>write</span>
+            </label>
+            <label class="checkbox-pill">
+              <input type="checkbox" name="scopes" value="admin" />
+              <span>admin</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="keyRateLimitInput">Rate Limit (requests / minute)</label>
+          <input type="number" id="keyRateLimitInput" min="1" max="10000" value="60" required />
+        </div>
+
+        <div id="createError" class="inline-error hidden"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close="createModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submitCreateBtn">Generate Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reveal New Key Modal (Shown ONCE) -->
+  <div id="revealModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="revealModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="revealModalTitle">Save Your New API Key</h3>
+      </div>
+      <div class="modal-body">
+        <div class="banner banner-warn compact">
+          <strong>Important:</strong> This is the only time this key will be shown. Only its SHA-256 hash is stored in SQLite.
+        </div>
+
+        <div class="form-group">
+          <label for="revealedKeyInput">Plaintext API Key</label>
+          <div class="copy-row">
+            <input type="text" id="revealedKeyInput" class="mono key-highlight" readonly />
+            <button type="button" id="copyKeyBtn" class="btn btn-primary">Copy</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Quick test with curl</label>
+          <pre id="curlSnippetPre" class="code-block"></pre>
+          <div class="snippet-actions">
+            <button type="button" id="copyCurlBtn" class="btn btn-secondary btn-sm">Copy curl</button>
+            <button type="button" id="sendToTesterBtn" class="btn btn-secondary btn-sm">Load in Tester</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="doneRevealBtn" class="btn btn-primary">I've saved it</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

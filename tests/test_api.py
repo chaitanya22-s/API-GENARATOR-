@@ -271,10 +271,22 @@ def test_admin_api_key_protection(client: TestClient, monkeypatch: pytest.Monkey
     # Wrong header -> 401
     assert client.get("/api/keys", headers={"X-Admin-Key": "wrong"}).status_code == 401
 
-    # Correct header -> 200/201
+    # Correct header -> 200/201 (also verify whitespace trimming)
     ok = client.post(
         "/api/keys",
-        headers={"X-Admin-Key": "super-secret-admin-token"},
+        headers={"X-Admin-Key": "  super-secret-admin-token  "},
         json={"name": "Authorized"},
     )
     assert ok.status_code == 201
+
+    # Confirm OpenAPI exposes X-Admin-Key security scheme for Swagger UI Authorize
+    openapi = client.get("/openapi.json").json()
+    security_schemes = openapi.get("components", {}).get("securitySchemes", {})
+    header_names = {s.get("name") for s in security_schemes.values() if s.get("type") == "apiKey"}
+    assert "X-Admin-Key" in header_names
+    assert "X-API-Key" in header_names
+
+    # Whitespace-only ADMIN_API_KEY disables enforcement (local dev mode)
+    monkeypatch.setenv("ADMIN_API_KEY", "   ")
+    assert client.get("/api/config").json()["auth_required"] is False
+    assert client.get("/api/keys").status_code == 200

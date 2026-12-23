@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Callable, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, Security, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, Security, status
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
@@ -43,8 +43,23 @@ from app.security import (
 
 STATIC_DIR = BASE_DIR / "static"
 
-api_key_header_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
-bearer_scheme = HTTPBearer(auto_error=False)
+api_key_header_scheme = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    scheme_name="APIKeyHeader",
+    description="API key created by this manager (e.g. sk_live_... or sk_test_...).",
+)
+admin_key_header_scheme = APIKeyHeader(
+    name="X-Admin-Key",
+    auto_error=False,
+    scheme_name="AdminKeyHeader",
+    description="Server ADMIN_API_KEY (required only when ADMIN_API_KEY env var is set).",
+)
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    scheme_name="BearerAuth",
+    description="Send your API key as Authorization: Bearer sk_live_...",
+)
 
 
 @asynccontextmanager
@@ -197,15 +212,22 @@ class SampleWriteRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def require_admin(x_admin_key: str | None = Header(default=None, alias="X-Admin-Key")) -> None:
+def require_admin(
+    x_admin_key: str | None = Security(admin_key_header_scheme),
+) -> None:
     """Enforce X-Admin-Key when ADMIN_API_KEY is configured."""
     configured = get_admin_api_key()
     if not configured:
         return
-    if not x_admin_key or not verify_secret_equal(x_admin_key, configured):
+    provided = x_admin_key.strip() if x_admin_key else ""
+    if not provided or not verify_secret_equal(provided, configured):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing X-Admin-Key header.",
+            detail=(
+                "Invalid or missing X-Admin-Key header. "
+                "Provide the server's ADMIN_API_KEY via X-Admin-Key "
+                "(or click Authorize in Swagger UI)."
+            ),
         )
 
 

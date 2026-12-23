@@ -15,6 +15,8 @@
   const adminAuthBar = el("adminAuthBar");
   const adminAuthForm = el("adminAuthForm");
   const adminKeyInput = el("adminKeyInput");
+  const clearAdminKeyBtn = el("clearAdminKeyBtn");
+  const adminAuthError = el("adminAuthError");
   const toastEl = el("toast");
 
   const statTotal = el("statTotal");
@@ -102,14 +104,34 @@
     return headers;
   }
 
+  function showAdminAuthPrompt(errorMessage = "") {
+    state.authRequired = true;
+    devBanner.classList.add("hidden");
+    adminAuthBar.classList.remove("hidden");
+    clearAdminKeyBtn.classList.toggle("hidden", !state.adminKey);
+    if (errorMessage) {
+      adminAuthError.textContent = errorMessage;
+      adminAuthError.classList.remove("hidden");
+    } else {
+      adminAuthError.classList.add("hidden");
+    }
+  }
+
   async function apiFetch(url, options = {}) {
     const res = await fetch(url, {
       ...options,
       headers: adminHeaders(options.headers || {}),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && state.authRequired && url.startsWith("/api/")) {
-      adminAuthBar.classList.remove("hidden");
+    if (res.status === 401 && url.startsWith("/api/") && url !== "/api/verify") {
+      const msg = data.detail || "Invalid or missing X-Admin-Key header.";
+      if (state.adminKey) {
+        state.adminKey = "";
+        sessionStorage.removeItem("admin_api_key");
+        adminKeyInput.value = "";
+      }
+      showAdminAuthPrompt(msg);
+      throw new Error(msg);
     }
     if (!res.ok) {
       const msg = data.detail || `Request failed (${res.status})`;
@@ -165,6 +187,7 @@
       const data = await apiFetch("/api/keys?status=all");
       state.allKeys = data.keys || [];
       adminAuthBar.classList.add("hidden");
+      adminAuthError.classList.add("hidden");
       renderKeys();
     } catch (err) {
       keysTableBody.innerHTML = `<tr><td colspan="9" class="empty-cell">${escapeHtml(err.message)}</td></tr>`;
@@ -309,9 +332,26 @@
 
   adminAuthForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    state.adminKey = adminKeyInput.value.trim();
+    const entered = adminKeyInput.value.trim();
+    if (!entered) {
+      showAdminAuthPrompt("Please enter your ADMIN_API_KEY.");
+      adminKeyInput.focus();
+      return;
+    }
+    state.adminKey = entered;
     sessionStorage.setItem("admin_api_key", state.adminKey);
+    adminAuthError.classList.add("hidden");
+    clearAdminKeyBtn.classList.remove("hidden");
     await refreshAll();
+  });
+
+  clearAdminKeyBtn.addEventListener("click", () => {
+    state.adminKey = "";
+    sessionStorage.removeItem("admin_api_key");
+    adminKeyInput.value = "";
+    clearAdminKeyBtn.classList.add("hidden");
+    adminAuthError.classList.add("hidden");
+    adminKeyInput.focus();
   });
 
   createKeyForm.addEventListener("submit", async (e) => {

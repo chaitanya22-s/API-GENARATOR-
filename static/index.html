@@ -44,8 +44,10 @@
         <form id="adminAuthForm" class="inline-form">
           <input type="password" id="adminKeyInput" placeholder="Enter ADMIN_API_KEY" autocomplete="off" />
           <button type="submit" class="btn btn-primary btn-sm">Unlock</button>
+          <button type="button" id="clearAdminKeyBtn" class="btn btn-secondary btn-sm hidden">Clear</button>
         </form>
       </div>
+      <div id="adminAuthError" class="inline-error hidden" style="margin-top: 8px; margin-bottom: 0;"></div>
     </div>
 
     <!-- Error / Toast container -->
